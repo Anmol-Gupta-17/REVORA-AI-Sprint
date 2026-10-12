@@ -1,0 +1,6 @@
+{
+  "name": "DeadStock Recovery",
+  "description": "Revive value , Recover Cash — Near-expiry FMCG, pharma, and electronics stock clearance marketplace with Recharts timing analytics and Row Level Security.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

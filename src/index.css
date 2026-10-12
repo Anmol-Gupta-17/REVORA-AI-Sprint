@@ -1,0 +1,51 @@
+@import "tailwindcss";
+
+@theme {
+  /* Electric Purple & Ice Blue Theme (from BrandSurge reference image) */
+  --color-brand-purple: #6d28d9;
+  --color-brand-purple-dark: #4c1d95;
+  --color-brand-purple-deep: #3b0764;
+  --color-brand-purple-light: #ede9fe;
+  --color-brand-purple-hover: #7c3aed;
+
+  /* Ice Blue & Cyan Accent (Hero backgrounds & cool highlights) */
+  --color-brand-cyan: #0284c7;
+  --color-brand-cyan-light: #e0f2fe;
+  --color-brand-ice: #f0f9ff;
+
+  /* Urgency Palette */
+  --color-urgency-red: #e11d48;
+  --color-urgency-red-bg: #ffe4e6;
+  --color-urgency-orange: #ea580c;
+  --color-urgency-amber: #f59e0b;
+  --color-urgency-amber-bg: #fef3c7;
+  --color-urgency-green: #10b981;
+  --color-urgency-green-bg: #d1fae5;
+
+  /* Backgrounds & Neutral Surfaces */
+  --color-surface-bg: #f8fafc;
+  --color-card-border: #e2e8f0;
+
+  /* Font */
+  --font-sans: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+}
+
+/* Hide scrollbar for sleek horizontal quick-commerce carousels */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+/* Minimum 44px tap target utility for thumb-friendly mobile UI */
+.tap-target {
+  min-height: 44px;
+  min-width: 44px;
+}
+
+/* Safe area padding for mobile notches & bottom nav */
+.safe-area-bottom {
+  padding-bottom: env(safe-area-inset-bottom, 16px);
+}
