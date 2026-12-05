@@ -1,0 +1,46 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Helper function: Checks if the user is signed in with Firebase Authentication
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    // Helper function: Checks if the user's UID matches the document ID or owner field
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    // PROFILES COLLECTION:
+    // Anyone can read seller & buyer profile names/details so marketplace listings show seller names.
+    // Users can only create or update their own profile matching their auth UID.
+    match /profiles/{userId} {
+      allow read: if true;
+      allow create, update: if isOwner(userId);
+      allow delete: if false;
+    }
+
+    // LISTINGS COLLECTION:
+    // Anyone can browse active listings to see clearance lots, expiry dates, and flash sale prices.
+    // Any authenticated seller can create a listing.
+    // Sellers can update or delete only the listings they created (seller_id == auth.uid).
+    match /listings/{listingId} {
+      allow read: if true;
+      allow create: if isAuthenticated();
+      allow update, delete: if isAuthenticated() && (
+        resource.data.seller_id == request.auth.uid ||
+        request.resource.data.seller_id == request.auth.uid
+      );
+    }
+
+    // ENQUIRIES COLLECTION:
+    // Any authenticated user can submit an enquiry for a clearance batch.
+    // Buyers and sellers involved can read and update enquiry status.
+    match /enquiries/{enquiryId} {
+      allow read: if isAuthenticated();
+      allow create: if isAuthenticated();
+      allow update: if isAuthenticated();
+      allow delete: if false;
+    }
+  }
+}

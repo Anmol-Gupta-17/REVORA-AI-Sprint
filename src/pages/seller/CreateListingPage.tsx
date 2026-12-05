@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { useMarketplace } from '../../context/MarketplaceContext';
-import { uploadListingImage } from '../../lib/supabase';
+import { uploadListingImage } from '../../lib/firebase';
 import { ExpiryScoreRing } from '../../components/common/ExpiryScoreRing';
 import { calculateExpiryScore, formatCurrency } from '../../lib/urgency';
 import { ListingCategory } from '../../types/marketplace.types';
@@ -372,22 +372,22 @@ export const CreateListingPage: React.FC = () => {
             </div>
           </div>
 
-          {/* Card 4: Product Image (Supabase Storage upload or presets) */}
+          {/* Card 4: Product Image (Upload or presets) */}
           <div className="bg-white rounded-3xl border border-slate-200/80 p-6 shadow-xs space-y-4">
             <h2 className="text-sm font-black uppercase tracking-wider text-slate-400">
-              4. Batch Photo & Storage Bucket
+              4. Batch Photo & Product Image
             </h2>
 
             <div className="grid grid-cols-1 md:grid-cols-12 gap-6 items-center">
               <div className="md:col-span-8 space-y-3">
-                {/* Upload to Supabase Storage bucket listing-images */}
+                {/* Upload Image */}
                 <div>
                   <label className="block text-xs font-bold text-slate-700 mb-1.5">
-                    Upload Batch Photo to Supabase Storage (`listing-images`)
+                    Upload Batch Photo (Instant Preview & Cloud Storage)
                   </label>
                   <label className="flex items-center gap-2 px-4 py-2.5 rounded-xl border border-dashed border-slate-300 hover:border-amber-500 bg-slate-50 cursor-pointer text-xs font-semibold text-slate-700 transition-colors">
                     <Upload className="w-4 h-4 text-amber-600" />
-                    <span>{isUploadingImage ? 'Uploading to Supabase...' : 'Choose image file to upload'}</span>
+                    <span>{isUploadingImage ? 'Uploading image...' : 'Choose image file to upload'}</span>
                     <input
                       type="file"
                       accept="image/*"

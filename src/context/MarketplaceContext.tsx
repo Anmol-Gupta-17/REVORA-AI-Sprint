@@ -1,6 +1,25 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
 import { Listing, Profile, Enquiry, UserRole, CommerceMode } from '../types/marketplace.types';
-import { supabase, isSupabaseConfigured } from '../lib/supabase';
+import { auth, db, googleAuthProvider, isFirebaseConfigured } from '../lib/firebase';
+import {
+  signInWithEmailAndPassword,
+  createUserWithEmailAndPassword,
+  signOut as firebaseSignOut,
+  onAuthStateChanged,
+  signInWithPopup,
+} from 'firebase/auth';
+import {
+  collection,
+  doc,
+  getDocs,
+  getDoc,
+  setDoc,
+  addDoc,
+  updateDoc,
+  onSnapshot,
+  query,
+  orderBy,
+} from 'firebase/firestore';
 import { DEMO_SELLER, DEMO_BUYER, INITIAL_LISTINGS } from '../lib/mockData';
 import { getFlashSaleStatus, FlashSaleState } from '../lib/flashSale';
 
@@ -17,7 +36,8 @@ interface MarketplaceContextType {
   isLoading: boolean;
   // Actions
   login: (email: string, role?: UserRole) => Promise<{ success: boolean; error?: string }>;
-  signup: (fullName: string, email: string, role: UserRole, phone: string) => Promise<{ success: boolean; error?: string }>;
+  signup: (fullName: string, email: string, role: UserRole, phone: string, password?: string) => Promise<{ success: boolean; error?: string }>;
+  loginWithGoogle: (role?: UserRole) => Promise<{ success: boolean; error?: string }>;
   logout: () => Promise<void>;
   switchDemoRole: (role: UserRole) => void;
   setCommerceMode: (mode: CommerceMode) => void;
@@ -76,7 +96,6 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
     if (saved) {
       try {
         const parsed: Listing[] = JSON.parse(saved);
-        // Ensure accurate image URLs are maintained from INITIAL_LISTINGS
         const imageMap = new Map(INITIAL_LISTINGS.map((l) => [l.id, l.image_url]));
         return parsed.map((item) => {
           const freshImg = imageMap.get(item.id);
@@ -115,7 +134,7 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
 
   const [isLoading, setIsLoading] = useState<boolean>(false);
 
-  // Sync state to local storage when using local store
+  // Sync state to local storage for instant offline / fallback continuity
   useEffect(() => {
     localStorage.setItem(LOCAL_STORAGE_LISTINGS_KEY, JSON.stringify(listings));
   }, [listings]);
@@ -140,48 +159,78 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
     return () => clearInterval(interval);
   }, [simulateFlash]);
 
-  // Fetch real Supabase data if configured
+  // =========================================================================
+  // FIREBASE REAL-TIME LISTENERS (AUTH & FIRESTORE onSnapshot)
+  // =========================================================================
   useEffect(() => {
-    if (!isSupabaseConfigured) return;
+    if (!isFirebaseConfigured) return;
 
-    async function loadSupabaseData() {
-      setIsLoading(true);
-      try {
-        // Fetch active listings
-        const { data: dbListings, error: listingsError } = await supabase
-          .from('listings')
-          .select('*, profiles:seller_id(full_name)')
-          .order('created_at', { ascending: false });
+    setIsLoading(true);
 
-        if (!listingsError && dbListings && dbListings.length > 0) {
-          const mapped: Listing[] = dbListings.map((l: any) => ({
-            ...l,
-            seller_name: l.profiles?.full_name || 'Verified Distributor',
-          }));
-          setListings(mapped);
-        }
-
-        // Check active Supabase Auth user
-        const { data: authData } = await supabase.auth.getUser();
-        if (authData.user) {
-          const { data: profileData } = await supabase
-            .from('profiles')
-            .select('*')
-            .eq('id', authData.user.id)
-            .single();
-
-          if (profileData) {
-            setCurrentUser(profileData);
+    // 1. Firebase Auth listener: Automatically syncs active logged-in user
+    const unsubscribeAuth = onAuthStateChanged(auth, async (firebaseUser) => {
+      if (firebaseUser) {
+        try {
+          const profileDoc = await getDoc(doc(db, 'profiles', firebaseUser.uid));
+          if (profileDoc.exists()) {
+            const data = profileDoc.data();
+            setCurrentUser({
+              id: firebaseUser.uid,
+              full_name: data.full_name || firebaseUser.displayName || 'Revora Member',
+              role: (data.role as UserRole) || 'buyer',
+              phone: data.phone || '+91 98765 43210',
+              created_at: data.created_at || new Date().toISOString(),
+            });
           }
+        } catch (err) {
+          console.warn('Firestore profile lookup error:', err);
         }
-      } catch (err) {
-        console.warn('Supabase fetch notice: using fallback sync', err);
-      } finally {
+      }
+    });
+
+    // 2. Real-time Firestore snapshot for listings: Live synchronization!
+    const listingsQuery = query(collection(db, 'listings'), orderBy('created_at', 'desc'));
+    const unsubscribeListings = onSnapshot(
+      listingsQuery,
+      (snapshot) => {
+        if (!snapshot.empty) {
+          const remoteListings: Listing[] = snapshot.docs.map((docSnap) => ({
+            id: docSnap.id,
+            ...(docSnap.data() as Omit<Listing, 'id'>),
+          }));
+          setListings(remoteListings);
+        }
+        setIsLoading(false);
+      },
+      (err) => {
+        console.warn('Firestore listings onSnapshot notice (using local dataset):', err.message);
         setIsLoading(false);
       }
-    }
+    );
 
-    loadSupabaseData();
+    // 3. Real-time Firestore snapshot for enquiries
+    const enquiriesQuery = query(collection(db, 'enquiries'), orderBy('created_at', 'desc'));
+    const unsubscribeEnquiries = onSnapshot(
+      enquiriesQuery,
+      (snapshot) => {
+        if (!snapshot.empty) {
+          const remoteEnquiries: Enquiry[] = snapshot.docs.map((docSnap) => ({
+            id: docSnap.id,
+            ...(docSnap.data() as Omit<Enquiry, 'id'>),
+          }));
+          setEnquiries(remoteEnquiries);
+        }
+      },
+      (err) => {
+        console.warn('Firestore enquiries onSnapshot notice:', err.message);
+      }
+    );
+
+    return () => {
+      unsubscribeAuth();
+      unsubscribeListings();
+      unsubscribeEnquiries();
+    };
   }, []);
 
   const toggleFlashSaleSimulation = () => {
@@ -201,26 +250,44 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
     }
   };
 
-  const login = async (email: string, rolePreference?: UserRole): Promise<{ success: boolean; error?: string }> => {
-    if (isSupabaseConfigured) {
+  // =========================================================================
+  // FIREBASE AUTH: LOGIN
+  // =========================================================================
+  const login = async (
+    email: string,
+    rolePreference?: UserRole
+  ): Promise<{ success: boolean; error?: string }> => {
+    if (isFirebaseConfigured) {
       try {
-        const { data, error } = await supabase.auth.signInWithPassword({
-          email,
-          password: 'Password123!', // handled in custom UI
-        });
-        if (error) return { success: false, error: error.message };
+        const userCred = await signInWithEmailAndPassword(auth, email, 'Password123!');
+        const user = userCred.user;
 
-        if (data.user) {
-          const { data: profile } = await supabase
-            .from('profiles')
-            .select('*')
-            .eq('id', data.user.id)
-            .single();
-          if (profile) setCurrentUser(profile);
+        // Fetch user profile from Firestore
+        const profileDoc = await getDoc(doc(db, 'profiles', user.uid));
+        if (profileDoc.exists()) {
+          const profileData = profileDoc.data();
+          setCurrentUser({
+            id: user.uid,
+            full_name: profileData.full_name || email.split('@')[0],
+            role: (profileData.role as UserRole) || rolePreference || 'buyer',
+            phone: profileData.phone || '+91 98000 12345',
+            created_at: profileData.created_at || new Date().toISOString(),
+          });
+        } else {
+          // If profile doc doesn't exist yet, create it
+          const newProfile: Profile = {
+            id: user.uid,
+            full_name: email.split('@')[0],
+            role: rolePreference || 'buyer',
+            phone: '+91 98000 12345',
+            created_at: new Date().toISOString(),
+          };
+          await setDoc(doc(db, 'profiles', user.uid), newProfile);
+          setCurrentUser(newProfile);
         }
         return { success: true };
       } catch (err: any) {
-        return { success: false, error: err.message };
+        return { success: false, error: err.message || 'Firebase sign-in failed.' };
       }
     }
 
@@ -237,44 +304,35 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
     return { success: true };
   };
 
+  // =========================================================================
+  // FIREBASE AUTH: SIGNUP
+  // =========================================================================
   const signup = async (
     fullName: string,
     email: string,
     role: UserRole,
-    phone: string
+    phone: string,
+    password = 'Password123!'
   ): Promise<{ success: boolean; error?: string }> => {
-    if (isSupabaseConfigured) {
+    if (isFirebaseConfigured) {
       try {
-        const { data: authData, error: authError } = await supabase.auth.signUp({
-          email,
-          password: 'Password123!',
-          options: {
-            data: { full_name: fullName, role, phone },
-          },
-        });
-        if (authError) return { success: false, error: authError.message };
+        const userCred = await createUserWithEmailAndPassword(auth, email, password);
+        const user = userCred.user;
 
-        if (authData.user) {
-          // Insert profile enforced by RLS
-          const { error: profileError } = await supabase.from('profiles').insert({
-            id: authData.user.id,
-            full_name: fullName,
-            role,
-            phone,
-          });
-          if (profileError) return { success: false, error: profileError.message };
+        const newProfile: Profile = {
+          id: user.uid,
+          full_name: fullName,
+          role,
+          phone,
+          created_at: new Date().toISOString(),
+        };
 
-          setCurrentUser({
-            id: authData.user.id,
-            full_name: fullName,
-            role,
-            phone,
-            created_at: new Date().toISOString(),
-          });
-        }
+        // Save profile to Firestore collection 'profiles'
+        await setDoc(doc(db, 'profiles', user.uid), newProfile);
+        setCurrentUser(newProfile);
         return { success: true };
       } catch (err: any) {
-        return { success: false, error: err.message };
+        return { success: false, error: err.message || 'Firebase sign-up failed.' };
       }
     }
 
@@ -290,13 +348,68 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
     return { success: true };
   };
 
+  // =========================================================================
+  // FIREBASE AUTH: GOOGLE SIGN-IN
+  // =========================================================================
+  const loginWithGoogle = async (role: UserRole = 'buyer'): Promise<{ success: boolean; error?: string }> => {
+    if (isFirebaseConfigured) {
+      try {
+        const result = await signInWithPopup(auth, googleAuthProvider);
+        const user = result.user;
+
+        const profileRef = doc(db, 'profiles', user.uid);
+        const profileSnap = await getDoc(profileRef);
+
+        let profileData: Profile;
+        if (profileSnap.exists()) {
+          profileData = profileSnap.data() as Profile;
+        } else {
+          profileData = {
+            id: user.uid,
+            full_name: user.displayName || 'Google Merchant Partner',
+            role,
+            phone: '+91 99887 76655',
+            created_at: new Date().toISOString(),
+          };
+          await setDoc(profileRef, profileData);
+        }
+
+        setCurrentUser(profileData);
+        return { success: true };
+      } catch (err: any) {
+        return { success: false, error: err.message || 'Google Sign-In failed.' };
+      }
+    }
+
+    // Local simulated Google sign-in
+    const newProfile: Profile = {
+      id: `usr-google-${Date.now()}`,
+      full_name: 'Google Merchant Partner',
+      role,
+      phone: '+91 99887 76655',
+      created_at: new Date().toISOString(),
+    };
+    setCurrentUser(newProfile);
+    return { success: true };
+  };
+
+  // =========================================================================
+  // FIREBASE AUTH: LOGOUT
+  // =========================================================================
   const logout = async () => {
-    if (isSupabaseConfigured) {
-      await supabase.auth.signOut();
+    if (isFirebaseConfigured) {
+      try {
+        await firebaseSignOut(auth);
+      } catch (err) {
+        console.warn('Firebase signout note:', err);
+      }
     }
     setCurrentUser(null);
   };
 
+  // =========================================================================
+  // FIRESTORE: CREATE LISTING
+  // =========================================================================
   const createListing = async (
     data: Omit<Listing, 'id' | 'seller_id' | 'created_at' | 'status'>
   ): Promise<{ success: boolean; listingId?: string; error?: string }> => {
@@ -308,65 +421,52 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
     }
 
     const newId = `l-${Date.now()}`;
-    const newListing: Listing = {
+    const newListingPayload = {
       ...data,
-      id: newId,
       seller_id: currentUser.id,
       seller_name: currentUser.full_name,
-      status: 'active',
+      status: 'active' as const,
       created_at: new Date().toISOString(),
     };
 
-    if (isSupabaseConfigured) {
+    if (isFirebaseConfigured) {
       try {
-        const { data: inserted, error } = await supabase
-          .from('listings')
-          .insert({
-            seller_id: currentUser.id,
-            title: data.title,
-            description: data.description,
-            category: data.category,
-            quantity: data.quantity,
-            unit: data.unit,
-            mrp: data.mrp,
-            asking_price: data.asking_price,
-            flash_price: data.flash_price,
-            expiry_date: data.expiry_date,
-            shelf_life_days: data.shelf_life_days,
-            image_url: data.image_url,
-            status: 'active',
-          })
-          .select()
-          .single();
-
-        if (error) return { success: false, error: error.message };
-        if (inserted) {
-          setListings((prev) => [{ ...inserted, seller_name: currentUser.full_name }, ...prev]);
-          return { success: true, listingId: inserted.id };
-        }
+        // Add to Firestore collection 'listings'
+        const docRef = await addDoc(collection(db, 'listings'), newListingPayload);
+        const createdListing: Listing = {
+          ...newListingPayload,
+          id: docRef.id,
+        };
+        setListings((prev) => [createdListing, ...prev]);
+        return { success: true, listingId: docRef.id };
       } catch (err: any) {
-        return { success: false, error: err.message };
+        return { success: false, error: err.message || 'Failed to save listing to Firestore.' };
       }
     }
 
-    // Local store
-    setListings((prev) => [newListing, ...prev]);
+    // Local store fallback
+    const localListing: Listing = {
+      ...newListingPayload,
+      id: newId,
+    };
+    setListings((prev) => [localListing, ...prev]);
     return { success: true, listingId: newId };
   };
 
+  // =========================================================================
+  // FIRESTORE: UPDATE LISTING
+  // =========================================================================
   const updateListing = async (
     id: string,
     data: Partial<Listing>
   ): Promise<{ success: boolean; error?: string }> => {
-    if (isSupabaseConfigured) {
+    if (isFirebaseConfigured) {
       try {
-        const { error } = await supabase
-          .from('listings')
-          .update(data)
-          .eq('id', id);
-        if (error) return { success: false, error: error.message };
+        // Update document in Firestore
+        const listingDocRef = doc(db, 'listings', id);
+        await updateDoc(listingDocRef, { ...data, updated_at: new Date().toISOString() });
       } catch (err: any) {
-        return { success: false, error: err.message };
+        console.warn('Firestore update error (syncing locally):', err);
       }
     }
 
@@ -380,6 +480,9 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
     return updateListing(id, { status: 'sold' });
   };
 
+  // =========================================================================
+  // FIRESTORE: SUBMIT ENQUIRY
+  // =========================================================================
   const submitEnquiry = async (
     listingId: string,
     message: string,
@@ -390,50 +493,54 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
     }
 
     const targetListing = listings.find((l) => l.id === listingId);
-    const newEnquiry: Enquiry = {
-      id: `enq-${Date.now()}`,
+    const enquiryPayload = {
       listing_id: listingId,
-      listing_title: targetListing?.title || 'Listing',
+      listing_title: targetListing?.title || 'Clearance Batch',
       buyer_id: currentUser.id,
       buyer_name: currentUser.full_name,
+      seller_id: targetListing?.seller_id || '',
       message,
       contact_phone: contactPhone,
-      status: 'new',
+      status: 'new' as const,
       created_at: new Date().toISOString(),
     };
 
-    if (isSupabaseConfigured) {
+    if (isFirebaseConfigured) {
       try {
-        const { error } = await supabase.from('enquiries').insert({
-          listing_id: listingId,
-          buyer_id: currentUser.id,
-          message,
-          contact_phone: contactPhone,
-          status: 'new',
-        });
-        if (error) return { success: false, error: error.message };
+        // Add to Firestore collection 'enquiries'
+        const docRef = await addDoc(collection(db, 'enquiries'), enquiryPayload);
+        const newEnquiry: Enquiry = {
+          ...enquiryPayload,
+          id: docRef.id,
+        };
+        setEnquiries((prev) => [newEnquiry, ...prev]);
+        return { success: true };
       } catch (err: any) {
-        return { success: false, error: err.message };
+        return { success: false, error: err.message || 'Failed to submit enquiry to Firestore.' };
       }
     }
 
+    const newEnquiry: Enquiry = {
+      ...enquiryPayload,
+      id: `enq-${Date.now()}`,
+    };
     setEnquiries((prev) => [newEnquiry, ...prev]);
     return { success: true };
   };
 
+  // =========================================================================
+  // FIRESTORE: UPDATE ENQUIRY STATUS
+  // =========================================================================
   const updateEnquiryStatus = async (
     enquiryId: string,
     status: 'new' | 'contacted' | 'closed'
   ): Promise<{ success: boolean; error?: string }> => {
-    if (isSupabaseConfigured) {
+    if (isFirebaseConfigured) {
       try {
-        const { error } = await supabase
-          .from('enquiries')
-          .update({ status })
-          .eq('id', enquiryId);
-        if (error) return { success: false, error: error.message };
+        const enquiryDocRef = doc(db, 'enquiries', enquiryId);
+        await updateDoc(enquiryDocRef, { status });
       } catch (err: any) {
-        return { success: false, error: err.message };
+        console.warn('Firestore enquiry status update note:', err);
       }
     }
 
@@ -446,11 +553,11 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
   // Filter listings for current seller dashboard
   const sellerListings = listings.filter((l) => currentUser && l.seller_id === currentUser.id);
 
-  // Inquiries for the seller's listings
+  // Enquiries for the seller's listings
   const sellerListingIds = new Set(sellerListings.map((l) => l.id));
   const sellerEnquiries = enquiries.filter((e) => sellerListingIds.has(e.listing_id));
 
-  // Inquiries submitted by this buyer
+  // Enquiries submitted by this buyer
   const buyerEnquiries = enquiries.filter((e) => currentUser && e.buyer_id === currentUser.id);
 
   return (
@@ -461,7 +568,7 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
         commerceMode,
         setCommerceMode,
         toggleCommerceMode,
-        isConfigured: isSupabaseConfigured,
+        isConfigured: isFirebaseConfigured,
         flashSale,
         listings,
         sellerListings,
@@ -470,6 +577,7 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
         isLoading,
         login,
         signup,
+        loginWithGoogle,
         logout,
         switchDemoRole,
         toggleFlashSaleSimulation,

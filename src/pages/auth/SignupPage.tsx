@@ -2,12 +2,10 @@ import React, { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useMarketplace } from '../../context/MarketplaceContext';
 import { UserRole } from '../../types/marketplace.types';
-import { supabase, isSupabaseConfigured } from '../../lib/supabase';
 import {
   Boxes,
   Store,
   ShoppingBag,
-  ShieldCheck,
   AlertCircle,
   ArrowRight,
   Phone,
@@ -18,7 +16,7 @@ import {
 
 export const SignupPage: React.FC = () => {
   const navigate = useNavigate();
-  const { signup } = useMarketplace();
+  const { signup, loginWithGoogle } = useMarketplace();
 
   const [role, setRole] = useState<UserRole>('seller');
   const [fullName, setFullName] = useState('');
@@ -42,7 +40,7 @@ export const SignupPage: React.FC = () => {
     }
 
     setIsLoading(true);
-    const res = await signup(fullName, email, role, phone);
+    const res = await signup(fullName, email, role, phone, password);
     setIsLoading(false);
 
     if (res.success) {
@@ -57,19 +55,13 @@ export const SignupPage: React.FC = () => {
   };
 
   const handleGoogleSignup = async () => {
-    if (isSupabaseConfigured) {
-      const { error } = await supabase.auth.signInWithOAuth({
-        provider: 'google',
-        options: {
-          queryParams: { role },
-          redirectTo: window.location.origin,
-        },
-      });
-      if (error) setErrorMessage(error.message);
-    } else {
-      // In demo mode, simulate Google sign-up
-      await signup('Google Merchant Partner', 'merchant@google.com', role, '+91 99887 76655');
+    setIsLoading(true);
+    const res = await loginWithGoogle(role);
+    setIsLoading(false);
+    if (res.success) {
       navigate(role === 'seller' ? '/seller/dashboard' : '/');
+    } else {
+      setErrorMessage(res.error || 'Google Sign-In failed.');
     }
   };
 
@@ -79,11 +71,11 @@ export const SignupPage: React.FC = () => {
         {/* Brand Header */}
         <div className="text-center mb-6">
           <Link to="/" className="inline-flex flex-col items-center group mb-2">
-            <div className="w-12 h-12 rounded-2xl bg-[#86124e] flex items-center justify-center text-white shadow-md shadow-[#86124e]/20 mb-2">
+            <div className="w-12 h-12 rounded-2xl bg-[#6d28d9] flex items-center justify-center text-white shadow-md shadow-[#6d28d9]/25 mb-2">
               <Boxes className="w-6 h-6 text-white" />
             </div>
-            <span className="text-3xl font-black text-[#86124e] font-sans">
-              Revora
+            <span className="text-3xl font-black text-[#6d28d9] font-sans">
+              Revora<span className="text-purple-400">.</span>
             </span>
             <span className="text-[11px] font-bold tracking-wider text-slate-500 uppercase mt-0.5">
               Revive value , Recover Cash
@@ -91,7 +83,7 @@ export const SignupPage: React.FC = () => {
           </Link>
           <h1 className="text-xl font-black text-slate-900 mt-2">Create Your Account</h1>
           <p className="text-xs text-slate-500 mt-0.5">
-            Choose your role. Enforced strictly with Row Level Security.
+            Choose your role. Backed by Firebase Auth &amp; Cloud Firestore.
           </p>
         </div>
 
@@ -111,14 +103,14 @@ export const SignupPage: React.FC = () => {
             <button
               type="button"
               onClick={() => setRole('seller')}
-              className={`p-3.5 rounded-2xl border-2 text-left transition-all ${
+              className={`p-3.5 rounded-2xl border-2 text-left transition-all cursor-pointer ${
                 role === 'seller'
-                  ? 'border-amber-600 bg-amber-50/70 shadow-sm'
+                  ? 'border-[#86124e] bg-rose-50/70 shadow-sm'
                   : 'border-slate-200 hover:border-slate-300 bg-white'
               }`}
             >
               <div className="flex items-center gap-2 mb-1.5">
-                <Store className={`w-4 h-4 ${role === 'seller' ? 'text-amber-600' : 'text-slate-400'}`} />
+                <Store className={`w-4 h-4 ${role === 'seller' ? 'text-[#86124e]' : 'text-slate-400'}`} />
                 <span className="text-xs font-black text-slate-900">Seller</span>
               </div>
               <p className="text-[11px] text-slate-500 leading-tight">
@@ -129,14 +121,14 @@ export const SignupPage: React.FC = () => {
             <button
               type="button"
               onClick={() => setRole('buyer')}
-              className={`p-3.5 rounded-2xl border-2 text-left transition-all ${
+              className={`p-3.5 rounded-2xl border-2 text-left transition-all cursor-pointer ${
                 role === 'buyer'
-                  ? 'border-indigo-600 bg-indigo-50/70 shadow-sm'
+                  ? 'border-[#6d28d9] bg-purple-50/70 shadow-sm'
                   : 'border-slate-200 hover:border-slate-300 bg-white'
               }`}
             >
               <div className="flex items-center gap-2 mb-1.5">
-                <ShoppingBag className={`w-4 h-4 ${role === 'buyer' ? 'text-indigo-600' : 'text-slate-400'}`} />
+                <ShoppingBag className={`w-4 h-4 ${role === 'buyer' ? 'text-[#6d28d9]' : 'text-slate-400'}`} />
                 <span className="text-xs font-black text-slate-900">Buyer</span>
               </div>
               <p className="text-[11px] text-slate-500 leading-tight">
@@ -150,7 +142,8 @@ export const SignupPage: React.FC = () => {
         <button
           type="button"
           onClick={handleGoogleSignup}
-          className="w-full py-2.5 px-4 bg-white hover:bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-700 shadow-xs flex items-center justify-center gap-2.5 transition-all mb-4"
+          disabled={isLoading}
+          className="w-full py-2.5 px-4 bg-white hover:bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-700 shadow-xs flex items-center justify-center gap-2.5 transition-all mb-4 cursor-pointer disabled:opacity-50"
         >
           <svg className="w-4 h-4" viewBox="0 0 24 24">
             <path
@@ -196,7 +189,7 @@ export const SignupPage: React.FC = () => {
                 value={fullName}
                 onChange={(e) => setFullName(e.target.value)}
                 placeholder={role === 'seller' ? 'e.g. Apex FMCG Wholesalers' : 'e.g. Metro Retail Mart'}
-                className="w-full pl-9 pr-3 py-2 text-xs border border-slate-200 rounded-xl focus:ring-2 focus:ring-amber-500/20 focus:border-amber-500 outline-none text-slate-900"
+                className="w-full pl-9 pr-3 py-2 text-xs border border-slate-200 rounded-xl focus:ring-2 focus:ring-[#6d28d9]/20 focus:border-[#6d28d9] outline-none text-slate-900"
               />
             </div>
           </div>
@@ -213,7 +206,7 @@ export const SignupPage: React.FC = () => {
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="name@company.com"
-                className="w-full pl-9 pr-3 py-2 text-xs border border-slate-200 rounded-xl focus:ring-2 focus:ring-amber-500/20 focus:border-amber-500 outline-none text-slate-900"
+                className="w-full pl-9 pr-3 py-2 text-xs border border-slate-200 rounded-xl focus:ring-2 focus:ring-[#6d28d9]/20 focus:border-[#6d28d9] outline-none text-slate-900"
               />
             </div>
           </div>
@@ -230,7 +223,7 @@ export const SignupPage: React.FC = () => {
                 value={phone}
                 onChange={(e) => setPhone(e.target.value)}
                 placeholder="+91 98765 43210"
-                className="w-full pl-9 pr-3 py-2 text-xs border border-slate-200 rounded-xl focus:ring-2 focus:ring-amber-500/20 focus:border-amber-500 outline-none text-slate-900"
+                className="w-full pl-9 pr-3 py-2 text-xs border border-slate-200 rounded-xl focus:ring-2 focus:ring-[#6d28d9]/20 focus:border-[#6d28d9] outline-none text-slate-900"
               />
             </div>
           </div>
@@ -248,7 +241,7 @@ export const SignupPage: React.FC = () => {
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="••••••••"
-                className="w-full pl-9 pr-3 py-2 text-xs border border-slate-200 rounded-xl focus:ring-2 focus:ring-amber-500/20 focus:border-amber-500 outline-none text-slate-900"
+                className="w-full pl-9 pr-3 py-2 text-xs border border-slate-200 rounded-xl focus:ring-2 focus:ring-[#6d28d9]/20 focus:border-[#6d28d9] outline-none text-slate-900"
               />
             </div>
           </div>
@@ -256,7 +249,7 @@ export const SignupPage: React.FC = () => {
           <button
             type="submit"
             disabled={isLoading}
-            className="w-full mt-2 py-2.5 px-4 bg-slate-900 hover:bg-amber-600 text-white rounded-xl text-xs font-bold transition-all shadow-md flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
+            className="w-full mt-2 py-2.5 px-4 bg-slate-900 hover:bg-[#6d28d9] text-white rounded-xl text-xs font-bold transition-all shadow-md flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
           >
             <span>{isLoading ? 'Creating Profile...' : `Register as ${role === 'seller' ? 'Seller' : 'Buyer'}`}</span>
             <ArrowRight className="w-4 h-4" />
@@ -265,7 +258,7 @@ export const SignupPage: React.FC = () => {
 
         <p className="mt-5 text-center text-xs text-slate-500">
           Already have an account?{' '}
-          <Link to="/login" className="font-bold text-amber-600 hover:underline">
+          <Link to="/login" className="font-bold text-[#6d28d9] hover:underline">
             Sign In
           </Link>
         </p>

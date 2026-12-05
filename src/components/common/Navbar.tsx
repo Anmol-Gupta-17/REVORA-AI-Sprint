@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useMarketplace } from '../../context/MarketplaceContext';
-import { SupabaseConfigModal } from './SupabaseConfigModal';
+import { FirebaseConfigModal } from './FirebaseConfigModal';
 import {
   Boxes,
   PlusCircle,
@@ -11,7 +11,7 @@ import {
   User,
   ShieldCheck,
   ChevronDown,
-  Database,
+  Flame,
   Store,
   ShoppingBag,
   Building2,
@@ -160,7 +160,7 @@ export const Navbar: React.FC = () => {
               </button>
             </div>
 
-            {/* Supabase backend status indicator button */}
+            {/* Firebase backend status indicator button */}
             <button
               onClick={() => setIsConfigModalOpen(true)}
               className={`hidden sm:flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold border transition-colors cursor-pointer ${
@@ -168,10 +168,10 @@ export const Navbar: React.FC = () => {
                   ? 'bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border-emerald-200'
                   : 'bg-amber-50 hover:bg-amber-100 text-amber-700 border-amber-200'
               }`}
-              title="Click to configure or test Supabase connection"
+              title="Click to configure or test Firebase Firestore connection"
             >
-              <Database className="w-3 h-3" />
-              <span>{isConfigured ? 'Supabase Live' : 'Demo Mode (Setup)'}</span>
+              <Flame className="w-3 h-3 text-amber-500 fill-amber-500" />
+              <span>{isConfigured ? 'Firebase Live' : 'Demo Mode (Firebase)'}</span>
             </button>
 
             {/* Profile Dropdown / Auth CTA */}
@@ -273,8 +273,8 @@ export const Navbar: React.FC = () => {
         </div>
       </div>
 
-      {/* Supabase Connection & Migration Modal */}
-      <SupabaseConfigModal
+      {/* Firebase Connection & Setup Modal */}
+      <FirebaseConfigModal
         isOpen={isConfigModalOpen}
         onClose={() => setIsConfigModalOpen(false)}
       />
